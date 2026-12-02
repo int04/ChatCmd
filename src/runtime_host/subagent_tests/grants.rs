@@ -41,6 +41,7 @@ async fn inherited_read_grant_is_bounded_and_reserved_from_parent() {
     assert_eq!(parent.get::<i64, _>("used_files_scanned"), 4);
     assert_eq!(parent.get::<i64, _>("used_bytes_read"), 4096);
 
+    persist_test_final_report(&host, &child_task_id).await;
     host.finish_subagent_for_child(&child_task_id, "completed")
         .await
         .expect("finish child");

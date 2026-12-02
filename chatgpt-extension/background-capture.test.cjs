@@ -57,3 +57,18 @@ test('stopped ChatCMD requests do not create another request for the same turn',
   assert.equal((await send()).ignored, true);
   assert.equal(calls.post.length, 0);
 });
+
+test('a browser subagent prompt is never enrolled as a native request', async () => {
+  const { send, calls } = fixture();
+  const prompt = 'Read files\n\nCMDGPT_SUBAGENT_ID=subagent-27d54104-d74d-5c43-bbe6-b80267fe7b0d\n\nCHATCMD CHILD ROUTE:\n1. Call agent_user_message first';
+  assert.equal((await send(prompt)).ignored, true);
+  assert.equal(calls.post.length, 0);
+  assert.equal(calls.stored.length, 0);
+});
+
+test('a normal native message mentioning a subagent marker is still captured', async () => {
+  const { send, calls } = fixture();
+  const response = await send('What does CMDGPT_SUBAGENT_ID=subagent-abc mean?');
+  assert.equal(response.request.id, 'native-1');
+  assert.equal(calls.post.length, 1);
+});

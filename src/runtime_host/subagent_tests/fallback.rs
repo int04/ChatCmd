@@ -49,6 +49,7 @@ async fn fallback_marker_claims_reserved_child_and_parent_wait_finishes_after_co
     assert_eq!(running.get("runningCount"), Some(&Value::from(1)));
     assert_eq!(running.get("allFinished"), Some(&Value::Bool(false)));
 
+    persist_test_final_report(&host, &child_task_id).await;
     host.finish_subagent_for_child(&child_task_id, "completed")
         .await
         .expect("complete child");

@@ -191,7 +191,7 @@ function FontPicker({ value, source, onChange, onUpload }: { value: string; sour
     <div className="settings-font-presets" aria-label={tr('Recommended Vietnamese fonts')}>{GOOGLE_FONT_PRESETS.map((font) => <button key={font} type="button" className={`settings-font-chip ${source === 'google' && value === font ? 'active' : ''}`} onClick={() => onChange(font)}>{font}</button>)}</div>
     <label className="button secondary settings-font-upload"><Upload />{uploading ? tr('Loading font…') : tr('Upload font')}<input style={{ display: 'none' }} type="file" accept=".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2" disabled={uploading} onChange={(event) => void chooseFile(event.target.files?.[0])} /></label>
     {source === 'uploaded' && <small>{tr('Using uploaded font stored in this browser.')}</small>}
-    <div className="settings-font-preview"><strong>ChatCMD · {value}</strong><span>{tr('Tiếng Việt rõ ràng · The quick brown fox jumps over the lazy dog.')}</span></div>
+    <div className="settings-font-preview"><strong>ChatCMD · {value}</strong><span>{getAppLanguage() === 'vi' ? tr('Tiếng Việt rõ ràng · The quick brown fox jumps over the lazy dog.') : 'The quick brown fox jumps over the lazy dog.'}</span></div>
   </div>;
 }
 

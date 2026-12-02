@@ -199,7 +199,7 @@ pub(super) async fn persist_browser_completion(
         .execute(&mut *transaction)
         .await
         .map_err(db_problem)?;
-    sqlx::query("UPDATE tasks SET status=CASE WHEN status='stopped' THEN status ELSE 'completed' END,updated_at_ms=? WHERE id=? AND NOT EXISTS(SELECT 1 FROM chatgpt_bridge_requests WHERE task_id=? AND id<>? AND status IN ('queued','running','stop_requested'))")
+    sqlx::query("UPDATE tasks SET status=CASE WHEN status='stopped' THEN status ELSE 'completed' END,updated_at_ms=? WHERE id=? AND NOT EXISTS(SELECT 1 FROM subagent_runs WHERE child_task_id=tasks.id AND status IN ('pending','running')) AND NOT EXISTS(SELECT 1 FROM chatgpt_bridge_requests WHERE task_id=? AND id<>? AND status IN ('queued','running','stop_requested'))")
         .bind(completion.now)
         .bind(&task_id)
         .bind(&task_id)

@@ -45,7 +45,7 @@ pub(crate) fn run(management_url: String, server_ready: Receiver<()>) -> Result<
         })
         .context("start browser-open watcher")?;
 
-    let open_item = MenuItem::new("Vào trang quản lý", true, None);
+    let open_item = MenuItem::new("Open dashboard", true, None);
     let quit_item = MenuItem::new("Thoát", true, None);
     let mut app = TrayApplication {
         tray: None,

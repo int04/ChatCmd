@@ -63,6 +63,7 @@ async fn root_wait_includes_grandchild_even_after_direct_child_finishes() {
         .unwrap();
     let nested_id = nested["subagentId"].as_str().unwrap();
     let grandchild = claim_registered(&host, &nested_context, &nested, nested_id).await;
+    persist_test_final_report(&host, &child).await;
     host.finish_subagent_for_child(&child, "completed")
         .await
         .unwrap();
@@ -85,6 +86,7 @@ async fn root_wait_includes_grandchild_even_after_direct_child_finishes() {
             .code,
         "subagents_still_running"
     );
+    persist_test_final_report(&host, &grandchild).await;
     host.finish_subagent_for_child(&grandchild, "completed")
         .await
         .unwrap();

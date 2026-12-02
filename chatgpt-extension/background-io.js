@@ -24,50 +24,50 @@ async function sendToChatGpt(tabId, payload, options = {}) {
     try {
       const health = await chrome.tabs.sendMessage(tabId, { type: 'chatcmd-content-alive', kind: 'chatgpt' });
       if (health?.ok && (health.captureProtocol !== 2 || health.renderProtocol !== 1 || !health.captureReady)) {
-        throw new Error('Tab ChatGPT đang dùng content script cũ hoặc thiếu bộ capture. Hãy reload extension 0.1.6 và tải lại tab ChatGPT.');
+        throw new Error('The ChatGPT tab has an outdated content script or is missing capture support. Reload extension 0.1.6 and then reload the ChatGPT tab.');
       }
     } catch (error) { if (!isMissingReceiverError(error)) throw error; }
   }
   let lastError;
   let reinjected = false;
   const quiet = options.quiet === true;
-  if (!quiet) await logExtension('info', 'background', `Gửi ${payload?.type || 'message'} tới tab ${tabId}.`);
+  if (!quiet) await logExtension('info', 'background', `Send ${payload?.type || 'message'} to tab ${tabId}.`);
   for (let attempt = 0; attempt < 20; attempt++) {
     try {
       const response = await chrome.tabs.sendMessage(tabId, payload);
       if (response?.ok) {
-        if (!quiet) await logExtension('info', 'background', `Tab ${tabId} phản hồi thành công ở lần ${attempt + 1}.`);
+        if (!quiet) await logExtension('info', 'background', `Tab ${tabId} responded successfully on attempt ${attempt + 1}.`);
         return response;
       }
-      lastError = new Error(response?.error || 'ChatGPT content script không thể hoàn tất yêu cầu.');
-      await logExtension('error', 'content-chatgpt', `Tab ${tabId} đã nhận yêu cầu nhưng trả lỗi: ${errorMessage(lastError)}`);
+      lastError = new Error(response?.error || 'The ChatGPT content script could not complete the request.');
+      await logExtension('error', 'content-chatgpt', `Tab ${tabId} received the request but returned an error: ${errorMessage(lastError)}`);
       throw lastError;
     } catch (error) {
       lastError = error;
       if (!isMissingReceiverError(error)) {
-        await logExtension('error', 'background', `Tab ${tabId} trả lỗi thực tế: ${errorMessage(error)}`);
+        await logExtension('error', 'background', `Tab ${tabId} returned an error: ${errorMessage(error)}`);
         throw error;
       }
-      await logExtension('warn', 'background', `Không có receiver ở tab ${tabId}, lần ${attempt + 1}: ${errorMessage(error)}`);
+      await logExtension('warn', 'background', `No receiver in tab ${tabId}, attempt ${attempt + 1}: ${errorMessage(error)}`);
       if (!reinjected) {
         reinjected = true;
         try {
-          await logExtension('info', 'background', `Inject lại các ChatGPT content scripts vào tab ${tabId}.`);
+          await logExtension('info', 'background', `Reinjected the ChatGPT content scripts in tab ${tabId}.`);
           await injectChatGptScripts(tabId);
-          await logExtension('info', 'background', `Inject ChatGPT content scripts vào tab ${tabId} thành công.`);
+          await logExtension('info', 'background', `Injected ChatGPT content scripts in tab ${tabId} successfully.`);
           await delay(150);
           continue;
         } catch (injectError) {
           lastError = injectError;
-          await logExtension('error', 'background', `Inject tab ${tabId} thất bại: ${errorMessage(injectError)}`);
+          await logExtension('error', 'background', `Injecteded tab ${tabId} failed: ${errorMessage(injectError)}`);
           throw injectError;
         }
       }
     }
     await delay(300);
   }
-  await logExtension('error', 'background', `Không thể gửi tới tab ${tabId}: ${errorMessage(lastError)}`);
-  throw lastError || new Error('Không thể kết nối content script trên chatgpt.com.');
+  await logExtension('error', 'background', `Could not send to tab ${tabId}: ${errorMessage(lastError)}`);
+  throw lastError || new Error('Could not connect to the content script on chatgpt.com.');
 }
 
 async function logExtension(level, source, message) {
@@ -91,7 +91,7 @@ async function waitForTab(tabId) {
   const current = await chrome.tabs.get(tabId);
   if (current.status === 'complete') return;
   await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => finish(new Error('ChatGPT tải trang quá lâu.')), 20_000);
+    const timer = setTimeout(() => finish(new Error('ChatGPT took too long to load.')), 20_000);
     const listener = (changedId, info) => { if (changedId === tabId && info.status === 'complete') finish(); };
     const finish = (error) => {
       clearTimeout(timer); chrome.tabs.onUpdated.removeListener(listener);
@@ -107,7 +107,7 @@ async function waitForChatGptReady(tabId) {
   for (let attempt = 0; attempt < 50; attempt++) {
     try {
       const response = await sendToChatGpt(tabId, { type: 'chatcmd-chatgpt-ready' }, { quiet: true });
-      if (response?.composerReady === true && response?.generating !== true) {
+      if (response?.composerReady === true && response?.generating !== true && response?.busy !== true) {
         stableChecks += 1;
         if (stableChecks >= 3) return;
       } else {
@@ -119,7 +119,7 @@ async function waitForChatGptReady(tabId) {
     }
     await delay(200);
   }
-  throw lastError || new Error('Ô nhập ChatGPT chưa sẵn sàng sau khi mở trang dự án.');
+  throw lastError || new Error('The ChatGPT composer is not ready after opening the project page.');
 }
 
 async function postJson(baseUrl, path, body) {
@@ -130,7 +130,7 @@ async function postJson(baseUrl, path, body) {
     body: JSON.stringify(body),
   });
   if (!response.ok) {
-    let message = `ChatCMD local API trả lỗi ${response.status}.`;
+    let message = `ChatCMD local API returned an error ${response.status}.`;
     try { message = (await response.json()).detail || message; } catch { /* non-json error */ }
     throw new Error(message);
   }
@@ -144,7 +144,7 @@ async function getJson(baseUrl, path) {
     headers: { 'X-ChatCmdClient': 'chatgpt-extension' },
   });
   if (!response.ok) {
-    let message = `ChatCMD local API trả lỗi ${response.status}.`;
+    let message = `ChatCMD local API returned an error ${response.status}.`;
     try { message = (await response.json()).detail || message; } catch { /* non-json error */ }
     throw new Error(message);
   }
@@ -160,17 +160,17 @@ async function bridgeRequestState(requestId, tabId) {
   if (context.mode === 'subagent') {
     const state = await subagentHeartbeatState(context);
     const failed = ['failed', 'stopped', 'interrupted', 'timedOut'].includes(state.status);
-    return { known: state.status !== 'unavailable', running: state.active === true, stopRequested: failed, hasFinalResponse: state.status === 'completed', active: state.active === true, deadlineAtMs: state.deadlineAtMs };
+    return { known: state.status !== 'unavailable', status: state.status, running: state.active === true, stopRequested: failed, hasFinalResponse: state.status === 'completed', active: state.active === true, deadlineAtMs: state.deadlineAtMs };
   }
   const request = await getJson(context.localBaseUrl, `/api/local/chatgpt/requests/${encodeURIComponent(requestId)}`);
   const running = request?.status === 'running';
   const stopRequested = request?.status === 'stop_requested';
   const hasFinalResponse = request?.hasFinalResponse === true;
-  return { known: true, running, stopRequested, hasFinalResponse, active: running && !hasFinalResponse };
+  return { known: true, status: request?.status, running, stopRequested, hasFinalResponse, active: running && !hasFinalResponse };
 }
 
 async function handleProgress(message, tabId) {
-  if (!message.requestId) throw new Error('ChatGPT progress thiếu request ID.');
+  if (!message.requestId) throw new Error('ChatGPT progress is missing a request ID.');
   let context = await requestContext(message.requestId);
   if (!context && message.stage === 'observation' && tabId) {
     const binding = (await conversationBindings())[conversationKey(message.conversationId)];
@@ -182,8 +182,8 @@ async function handleProgress(message, tabId) {
       }
     }
   }
-  if (!context) throw new Error('Không tìm thấy ChatCMD request context.');
-  if (tabId && context.tabId !== tabId) throw new Error('ChatGPT progress đến từ tab không khớp.');
+  if (!context) throw new Error('ChatCMD request context was not found.');
+  if (tabId && context.tabId !== tabId) throw new Error('ChatGPT progress came from a mismatched tab.');
   if (message.stage === 'observation') {
     if (!tabId || context.tabId !== tabId) throw new Error('Observation sender does not own this request.');
     if (context.mode === 'subagent') return { accepted: false };
@@ -196,7 +196,7 @@ async function handleProgress(message, tabId) {
   }
   const identity = await preferredConversationIdentity(context.tabId, message.conversationId, message.conversationUrl);
   if (message.stage === 'retrying') {
-    await logExtension('warn', 'recovery', `Tự gửi lại request ${message.requestId}, lần ${Number(message.retryCount) || 1}, lý do ${message.reason || 'send_ready'}.`);
+    await logExtension('warn', 'recovery', `Retried request ${message.requestId}, attempt ${Number(message.retryCount) || 1}, reason ${message.reason || 'send_ready'}.`);
     return { stage: 'retrying' };
   }
   if (identity.conversationId && context.tabId) {
@@ -244,7 +244,7 @@ async function handleProgress(message, tabId) {
         hasFinalResponse: completed, retryScheduled: result?.retryScheduled === true, status: result?.status,
         reason: result?.reason, completionSource: result?.completionSource };
     }
-    throw new Error(`ChatGPT sub-agent progress stage không được hỗ trợ: ${message.stage || 'missing'}.`);
+    throw new Error(`ChatGPT sub-agent progress stage is not supported: ${message.stage || 'missing'}.`);
   }
   if (message.stage === 'started') {
     await postJson(context.localBaseUrl, `/api/local/chatgpt/bridge/${encodeURIComponent(message.requestId)}/started`, {
@@ -273,7 +273,7 @@ async function handleProgress(message, tabId) {
     await forgetRecoveryRequest(message.requestId);
     return { stage: 'result' };
   }
-  throw new Error(`ChatGPT progress stage không được hỗ trợ: ${message.stage || 'missing'}.`);
+  throw new Error(`ChatGPT progress stage is not supported: ${message.stage || 'missing'}.`);
 }
 
 async function requestContext(requestId) {
@@ -285,12 +285,12 @@ async function requestContext(requestId) {
 function requestKey(requestId) { return `${REQUEST_PREFIX}${requestId}`; }
 function conversationKey(conversationId) { return `${CONVERSATION_PREFIX}${conversationId}`; }
 function delay(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
-function errorMessage(error) { return error instanceof Error ? error.message : String(error || 'Lỗi ChatGPT bridge.'); }
+function errorMessage(error) { return error instanceof Error ? error.message : String(error || 'Error ChatGPT bridge.'); }
 
 async function conversationTarget(value) {
   if (!value) return CHATGPT_HOME;
   const url = new URL(value);
-  if (url.origin !== 'https://chatgpt.com') throw new Error('Conversation URL không thuộc chatgpt.com.');
+  if (url.origin !== 'https://chatgpt.com') throw new Error('The conversation URL is not on chatgpt.com.');
   const conversationId = conversationIdFromUrl(url.href);
   if (conversationId && isProvisionalConversationId(conversationId)) {
     const key = `${CONVERSATION_ALIAS_PREFIX}${conversationId}`;
@@ -321,7 +321,7 @@ function normalizeNewConversationUrl(value) {
   if (!value) return CHATGPT_HOME;
   const url = new URL(value);
   if (url.origin !== 'https://chatgpt.com' || !/^\/g\/g-p-[A-Za-z0-9_-]+\/project$/.test(url.pathname) || url.search || url.hash) {
-    throw new Error('Link dự án ChatGPT không đúng định dạng https://chatgpt.com/g/g-p-{MÃ}/project.');
+    throw new Error('The ChatGPT project link does not match the expected format: https://chatgpt.com/g/g-p-{ID}/project.');
   }
   return `${url.origin}${url.pathname}`;
 }
@@ -345,6 +345,6 @@ function isProvisionalConversationId(value) {
 
 function localOrigin(value) {
   const url = new URL(value);
-  if (url.protocol !== 'http:' || !['localhost', '127.0.0.1'].includes(url.hostname)) throw new Error('ChatCMD bridge chỉ cho phép local HTTP origin.');
+  if (url.protocol !== 'http:' || !['localhost', '127.0.0.1'].includes(url.hostname)) throw new Error('The ChatCMD bridge only allows local HTTP origins.');
   return url.origin;
 }

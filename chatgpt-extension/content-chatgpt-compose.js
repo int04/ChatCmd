@@ -11,7 +11,7 @@ function create(deps) {
     }));
     const input = findComposerFileInput(composer);
     if (input) {
-      if (!assignFilesToInput(input, files)) throw new Error('ChatGPT không nhận dữ liệu tệp từ bộ chọn tệp.');
+      if (!assignFilesToInput(input, files)) throw new Error('ChatGPT did not accept the file data from the file picker.');
       return;
     }
 
@@ -21,20 +21,22 @@ function create(deps) {
     await waitFor(
       () => attachmentUiChanged(baseline, findComposer() || composer, files) ? true : null,
       12_000,
-      `ChatGPT không xác nhận tệp đính kèm ${files.map((file) => file.name).join(', ')}.`,
+      `ChatGPT did not confirm the attached file ${files.map((file) => file.name).join(', ')}.`,
     );
   }
 
-  async function submitPrompt(expectedText) {
+  async function submitPrompt(expectedText, { appTarget = null } = {}) {
     await delay(100);
+    if (appTarget) await selectConnectedApp(appTarget);
     let lastWrittenComposer = null;
     let lastWriteAt = 0;
     const button = await waitFor(() => {
       const composer = findComposer();
       if (!composer) return null;
-      if (!composerTextMatches(composer, expectedText)) {
+      if (appTarget ? !appComposerMatches(composer, appTarget, expectedText) : !composerTextMatches(composer, expectedText)) {
         const now = Date.now();
         if (composer !== lastWrittenComposer || now - lastWriteAt >= 360) {
+          if (appTarget) throw new Error('The selected app mention or exact child prompt changed before sending.');
           setComposerText(composer, expectedText);
           lastWrittenComposer = composer;
           lastWriteAt = now;
@@ -44,31 +46,74 @@ function create(deps) {
       const candidate = findSendButton(composer);
       if (!candidate || candidate.isConnected === false || candidate.disabled || candidate.getAttribute('aria-disabled') === 'true' || findStopButton()) return null;
       return candidate;
-    }, 20_000, 'ChatGPT chưa sẵn sàng gửi: nội dung nhập hoặc tệp đính kèm vẫn đang được đồng bộ.');
+    }, 20_000, 'ChatGPT is not ready to send: the message or attached files are still syncing.');
     const userMessageCount = document.querySelectorAll('[data-message-author-role="user"]').length;
     const submitted = () => {
       const current = findComposer();
-      return !current || !composerTextMatches(current, expectedText) ||
+      return !current || !(appTarget ? appComposerMatches(current, appTarget, expectedText) : composerTextMatches(current, expectedText)) ||
         document.querySelectorAll('[data-message-author-role="user"]').length > userMessageCount ||
         Boolean(findStopButton());
     };
+    if (appTarget && !appComposerMatches(findComposer(), appTarget, expectedText)) throw new Error('The exact app mention and child prompt are not present; refusing to send.');
     button.click();
-    const clickTimeout = 'ChatGPT chưa xác nhận cú bấm nút gửi.';
+    const clickTimeout = 'ChatGPT did not confirm the Send button click.';
     try {
       await waitFor(submitted, 2_500, clickTimeout);
     } catch (error) {
       if (error?.message !== clickTimeout) throw error;
       if (!submitted()) {
-        const form = findComposer()?.closest?.('form');
+        const current = findComposer();
+        if (appTarget && !appComposerMatches(current, appTarget, expectedText)) throw new Error('The exact app mention and child prompt are not present; refusing form submission.');
+        const form = current?.closest?.('form');
         if (!form?.requestSubmit) throw error;
         form.requestSubmit(button);
-        await waitFor(submitted, 5_000, 'ChatGPT không xác nhận đã gửi tin nhắn.');
+        await waitFor(submitted, 5_000, 'ChatGPT did not confirm that the message was sent.');
       }
     }
     findComposer()?.blur?.();
   }
 
   return Object.freeze({ attachFiles, submitPrompt });
+
+  async function selectConnectedApp({ name, prompt }) {
+    const composer = findComposer();
+    if (!composer || !name || typeof prompt !== 'string') throw new Error('Cannot select the requested connected app.');
+    if (composer.querySelector?.(`[app-mention-display-name="${CSS.escape(name)}"][app-mention-path]`)) {
+      throw new Error('A connected app mention is already present; refusing ambiguous selection.');
+    }
+    setComposerText(composer, `@${name}`);
+    await waitFor(() => {
+      const matches = [...document.querySelectorAll('button[data-plugin-impression-id]')]
+        .filter((button) => button.querySelector('span')?.textContent?.trim() === name);
+      return matches.length === 1 ? matches[0] : null;
+    }, 5_000, `The exact connected app “${name}” was not found uniquely.`);
+    const matches = [...document.querySelectorAll('button[data-plugin-impression-id]')]
+      .filter((button) => button.querySelector('span')?.textContent?.trim() === name);
+    if (matches.length !== 1) throw new Error(`The exact connected app “${name}” is ambiguous.`);
+    matches[0].click();
+    await waitFor(() => findComposer()?.querySelector?.(`[app-mention-display-name="${CSS.escape(name)}"][app-mention-path]`), 5_000,
+      `ChatGPT did not insert the exact connected app mention “${name}”.`);
+    const selected = findComposer();
+    if (!selected) throw new Error('Composer disappeared after connected app selection.');
+    selected.focus?.();
+    const range = document.createRange();
+    range.selectNodeContents(selected);
+    range.collapse(false);
+    const selection = window.getSelection();
+    selection?.removeAllRanges(); selection?.addRange(range);
+    document.execCommand('insertText', false, ` ${prompt}`);
+    selected.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: ` ${prompt}` }));
+    if (!appComposerMatches(selected, name, prompt)) throw new Error('Could not verify the selected app mention and exact prompt.');
+  }
+}
+
+function appComposerMatches(composer, name, prompt) {
+  const chip = composer?.querySelector?.(`[app-mention-display-name="${CSS.escape(name)}"][app-mention-path]`);
+  if (!chip) return false;
+  const copy = composer.cloneNode(true);
+  copy.querySelector(`[app-mention-display-name="${CSS.escape(name)}"][app-mention-path]`)?.remove();
+  const text = String(copy.innerText ?? copy.textContent ?? '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+  return text === String(prompt).replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 function normalizeFileAttachments(rawAttachments) {

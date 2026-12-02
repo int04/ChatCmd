@@ -8,13 +8,13 @@
     const button = document.createElement('button');
     button.id = id;
     button.type = 'button';
-    button.setAttribute('aria-label', 'Quay lại ChatCMD');
-    button.title = 'Quay lại ChatCMD';
+    button.setAttribute('aria-label', 'Return to ChatCMD');
+    button.title = 'Return to ChatCMD';
     button.innerHTML = `
       <span data-chatcmd-return-icon aria-hidden="true">↩</span>
       <span data-chatcmd-return-copy>
-        <strong>Quay lại ChatCMD</strong>
-        <small>Bấm để trở về</small>
+        <strong>Return to ChatCMD</strong>
+        <small>Click to return</small>
       </span>
       <i data-chatcmd-return-dot aria-hidden="true"></i>
     `;
@@ -77,11 +77,11 @@
     button.addEventListener('click', () => {
       button.disabled = true;
       button.style.opacity = '.7';
-      copy.querySelector('small').textContent = 'Đang quay lại…';
+      copy.querySelector('small').textContent = 'Returning…';
       globalThis.ChatCmdRuntime.sendMessage({ type: 'chatcmd-return-to-source' }, () => {
         button.disabled = false;
         button.style.opacity = '';
-        copy.querySelector('small').textContent = 'Bấm để trở về';
+        copy.querySelector('small').textContent = 'Click to return';
       });
     });
 
@@ -107,10 +107,10 @@
         </svg>
       </span>
       <span data-chatcmd-warning-copy>
-        <strong>Đừng thao tác với tab ChatGPT này</strong>
-        <span>Tab ChatGPT này đang được xử lý bởi ChatCMD, xin đừng thao tác trên tab trình duyệt này khi bạn vẫn đang sử dụng trên ChatCMD vì có thể gây lỗi cho bên ChatCMD. Chỉ đóng tab này nếu như bạn không còn sử dụng bên ChatCMD nữa.</span>
+        <strong>Do not interact with this ChatGPT tab</strong>
+        <span>ChatCMD is controlling this ChatGPT tab. Avoid interacting with it while using ChatCMD, as this may cause errors. Close this tab only when you are done using ChatCMD.</span>
       </span>
-      <span data-chatcmd-warning-state><i></i> ChatCMD đang sử dụng</span>
+      <span data-chatcmd-warning-state><i></i> ChatCMD is active</span>
     `;
     Object.assign(banner.style, {
       position: 'fixed', left: '24px', top: '24px', zIndex: '2147483646',

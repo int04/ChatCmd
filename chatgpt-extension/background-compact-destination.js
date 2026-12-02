@@ -3,7 +3,7 @@ async function locateCompactDestination(job, record, tabs) {
     try { return new URL(tab.url).hash === `#chatcmd-compact=${encodeURIComponent(job.id)}`; }
     catch { return false; }
   });
-  if (tagged.length > 1) throw new Error('Có nhiều tab nhận cùng handoff. Không tự chọn để tránh gắn nhầm cuộc trò chuyện.');
+  if (tagged.length > 1) throw new Error('Multiple tabs match this handoff. No tab was selected to avoid linking the wrong conversation.');
   if (tagged[0]) return tagged[0];
   if (job.newConversationId) {
     const canonical = tabs.find((tab) => conversationIdFromUrl(tab.url || '') === job.newConversationId);
@@ -29,21 +29,21 @@ async function locateCompactDestination(job, record, tabs) {
       if (found?.ok && found.markerFound) matches.push(tab);
     } catch { /* an unrelated or not-yet-loaded document does not prove ownership */ }
   }
-  if (matches.length > 1) throw new Error('Hai cuộc trò chuyện chứa cùng handoff; cần kiểm tra thủ công trước khi chuyển task.');
+  if (matches.length > 1) throw new Error('Two conversations contain the same handoff. Check them manually before moving the task.');
   return matches[0] || null;
 }
 async function compactDestination(job, record, tabs) {
-  if (!job.handoffText) throw new Error('Chưa có bản handoff đã lưu. Không mở cuộc trò chuyện rỗng.');
+  if (!job.handoffText) throw new Error('No handoff has been saved. A blank conversation will not be opened.');
   let destination = await locateCompactDestination(job, record, tabs);
   if (!destination?.id) {
     if (record.destinationOpened || record.destinationSend === 'dispatched-unresolved' || record.destinationSend === 'unknown') {
-      await compactDetail(record, job, 'Đang chờ mở lại tab ChatGPT mới đã tạo. Không tạo chat thứ hai; hãy khôi phục tab đã đóng hoặc mở chat có tin nhắn handoff.');
+      await compactDetail(record, job, 'Waiting for the newly created ChatGPT tab to be reopened. No second chat will be created; restore the closed tab or open the chat containing the handoff message.');
       return;
     }
     // Do not resurrect a tab the user just closed. A loaded source is required for
     // the first opening, while an existing destination can finish without the source.
     if (!tabs.some((tab) => conversationIdFromUrl(tab.url || '') === job.oldConversationId)) {
-      await compactDetail(record, job, 'Handoff đã lưu an toàn. Mở lại ChatGPT cũ để tiếp tục mở cuộc trò chuyện mới.');
+      await compactDetail(record, job, 'The handoff is safely saved. Reopen the previous ChatGPT tab to continue opening the new conversation.');
       return;
     }
     record = await saveCompactRecord(job.id, { ...record, destinationOpened: true,
@@ -80,14 +80,14 @@ async function compactDestination(job, record, tabs) {
     return;
   }
   if (!['not-attempted', 'not-sent'].includes(record.destinationSend)) {
-    await compactDetail(record, job, 'Đang đối chiếu lần gửi handoff vào chat mới. Không gửi lần hai khi kết quả chưa rõ; khôi phục đúng tab để tiếp tục.');
+    await compactDetail(record, job, 'Checking whether the handoff was sent to the new chat. It will not be sent again while the result is unclear; restore the correct tab to continue.');
     return;
   }
-  if (probe.conversationId || probe.generating) throw new Error('Tab đích không còn là cuộc trò chuyện trống. Không ghi đè hoặc gửi handoff vào chat khác.');
+  if (probe.conversationId || probe.generating) throw new Error('The destination tab is no longer an empty conversation. The handoff will not be sent to or overwrite another chat.');
   const ready = await compactSend(destination.id, 'prepare', job, 'RESUME', probe.documentToken);
   if (!ready.ready) return;
   // Recheck the DB immediately before the irreversible dispatch (cancel/stale guard).
-  job = await compactCheckpoint(record, job, { detail: 'Đang chuyển bản handoff đã lưu sang cuộc trò chuyện mới.' });
+  job = await compactCheckpoint(record, job, { detail: 'Moving the saved handoff to the new conversation.' });
   await compactDispatch(destination.id, job, record, 'RESUME', probe.documentToken);
 }
 async function finishCompactBrowser(job, record) {
@@ -109,7 +109,7 @@ async function finishCompactBrowser(job, record) {
     catch (error) {
       closeError = error;
       record = await compactRecord(job.id) || record;
-      await logExtension('warn', 'compact', `Đã chuyển handoff nhưng chưa đóng được tab nguồn: ${errorMessage(error)}`);
+      await logExtension('warn', 'compact', `The handoff was moved, but the source tab could not be closed: ${errorMessage(error)}`);
     }
     // A transient tab-close failure must not prevent an explicitly requested continuation.
     if (job.continueAfterCompact === true) record = await resumeCompactWork(job, record);
@@ -138,7 +138,7 @@ async function retireCompactSource(job, record, destination) {
   if (!source) return finish('closed', 'already-closed');
   if (!compactTabMatches(source, job.oldConversationId)) return finish('skipped', 'source-navigated');
   if (!compactTabMatches(await safeTab(destination.id), job.newConversationId)) {
-    throw new Error('ChatGPT mới chưa sẵn sàng; giữ tab nguồn để khôi phục.');
+    throw new Error('The new ChatGPT tab is not ready; keeping the source tab for recovery.');
   }
   const check = await compactSend(tabId, 'close-check', job, 'HANDOFF');
   if (check.safeToClose !== true || !check.documentToken || !check.userMessageId
@@ -159,7 +159,7 @@ async function retireCompactSource(job, record, destination) {
   if (!source) return finish('closed', 'already-closed');
   if (!compactTabMatches(source, job.oldConversationId)) return finish('skipped', 'source-navigated');
   if (!compactTabMatches(await safeTab(destination.id), job.newConversationId)) {
-    throw new Error('Tab ChatGPT mới đã đổi hoặc đóng; chưa đóng tab nguồn.');
+    throw new Error('The new ChatGPT tab changed or closed; the source tab remains open.');
   }
   const finalCheck = await compactSend(tabId, 'close-check', job, 'HANDOFF', check.documentToken);
   if (finalCheck.safeToClose !== true || finalCheck.documentToken !== check.documentToken

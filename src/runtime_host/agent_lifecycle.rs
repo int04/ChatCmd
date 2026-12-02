@@ -36,14 +36,34 @@ impl RuntimeHost {
         let quality = self.normalize_completion_report(context, &input).await;
         // Persist metadata first so readers of the subsequent final answer see its outcome.
         self.persist_completion_report(context, &quality).await;
-        let result = self
+        let saved = self
             .save_agent_event(
                 context,
                 "completed",
                 &input.content,
                 input.suggested_title.as_deref(),
             )
-            .await?;
+            .await;
+        let result = match saved {
+            Ok(result) => result,
+            Err(error) => {
+                if let Some(task_id) = context.task_id.as_deref()
+                    && let Err(restore_error) = sqlx::query("UPDATE tasks SET status='running' WHERE id=? AND status='completed' AND EXISTS(SELECT 1 FROM subagent_runs WHERE child_task_id=? AND status='running')")
+                        .bind(task_id).bind(task_id).execute(self.repository.pool()).await
+                {
+                    tracing::error!(%restore_error, %task_id, "failed to restore child task after final report write failure");
+                }
+                return Err(error);
+            }
+        };
+        if let Some(task_id) = context.task_id.as_deref()
+            && !self.finish_subagent_for_child(task_id, "completed").await?
+        {
+            return Err(RuntimeError::new(
+                "subagent_lease_lost",
+                "child completion rejected because another terminal transition won",
+            ));
+        }
         self.demote_immediate_messages(context).await?;
         let mut result = result;
         result["qualityReport"] = quality;

@@ -20,6 +20,7 @@ pub async fn report_page(
         owned_turn AS (
             SELECT u.turn_id FROM timeline_events u JOIN owned_run r ON u.task_id=r.child_task_id
             WHERE u.actor='user' AND u.kind='message' AND u.turn_id IS NOT NULL
+              AND COALESCE(json_extract(u.payload_json,'$.provider'),'')<>'chatgpt_web'
               AND u.created_at_ms>=COALESCE(r.started_at_ms,r.created_at_ms)
               AND (r.completed_at_ms IS NULL OR u.created_at_ms<=r.completed_at_ms
                    OR u.turn_id='turn-'||r.id)

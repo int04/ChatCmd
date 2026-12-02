@@ -32,8 +32,6 @@ mod watchdog;
 
 fn subagent_row_value(row: &sqlx::sqlite::SqliteRow) -> Value {
     let registered = row.get::<String, _>("registered_status");
-    let task_status = row.get::<Option<String>, _>("task_status");
-    let status = effective_status(&registered, task_status.as_deref());
     json!({
         "id": row.get::<String, _>("id"),
         "parentTurnId": row.get::<String, _>("parent_turn_id"),
@@ -43,7 +41,7 @@ fn subagent_row_value(row: &sqlx::sqlite::SqliteRow) -> Value {
         "taskId": row.get::<Option<String>, _>("child_task_id"),
         "name": row.get::<String, _>("name"),
         "request": row.get::<String, _>("request"),
-        "status": status,
+        "status": registered,
         "approvalGrant": chatcmd_storage::subagent_approval::status_value(row.get::<Option<String>, _>("approval_grant_json").as_deref(), row.get("approval_grant_requested")),
         "createdAtMs": row.get::<i64, _>("created_at_ms"),
         "updatedAtMs": row.get::<i64, _>("updated_at_ms"),
@@ -56,23 +54,6 @@ fn subagent_row_value(row: &sqlx::sqlite::SqliteRow) -> Value {
         ,"startedAtMs": row.get::<Option<i64>, _>("started_at_ms")
         ,"terminalReason": row.get::<Option<String>, _>("terminal_reason")
     })
-}
-
-fn effective_status<'a>(registered: &'a str, task_status: Option<&'a str>) -> &'a str {
-    if matches!(
-        registered,
-        "completed" | "failed" | "stopped" | "timedOut" | "interrupted"
-    ) {
-        return registered;
-    }
-    match task_status {
-        Some("completed") => "completed",
-        Some("failed") => "failed",
-        Some("stopped") => "stopped",
-        Some("interrupted") => "interrupted",
-        Some("running") if registered == "pending" => "running",
-        _ => registered,
-    }
 }
 
 fn normalize_terminal_status(status: &str) -> &str {

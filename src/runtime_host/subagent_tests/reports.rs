@@ -344,10 +344,8 @@ async fn terminal_report_save_race_waits_for_the_real_report_not_just_status() {
 async fn completed_without_report_is_explicitly_missing_and_never_verified() {
     let (host, parent, registration, id, _dir) = fallback_fixture().await;
     let child = begin_child(&host, &parent, &registration).await;
-    host.finish_subagent_for_child(child.task_id.as_deref().unwrap(), "completed")
-        .await
-        .unwrap();
-    sqlx::query("UPDATE subagent_runs SET completed_at_ms=? WHERE id=?")
+    let _ = child;
+    sqlx::query("UPDATE subagent_runs SET status='completed', completed_at_ms=? WHERE id=?")
         .bind(now_ms() - 10_000)
         .bind(&id)
         .execute(host.repository.pool())

@@ -1,7 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { formatToolOutput } from '../tasks/taskToolOutput';
+import { getAppLanguage, setAppLanguage } from '../i18n';
 
 describe('tool result envelope rendering', () => {
+  const originalLanguage = getAppLanguage();
+  beforeEach(() => setAppLanguage('en', false));
+  afterEach(() => setAppLanguage(originalLanguage, false));
+
   it('keeps the legacy fs_list array renderer unchanged', () => {
     const output = formatToolOutput('fs_list', [
       { path: 'D:/repo/src', name: 'src', entryType: 'directory', size: 0 },
@@ -25,11 +30,11 @@ describe('tool result envelope rendering', () => {
     });
 
     expect(output).toContain('📄 D:/repo/a.rs');
-    expect(output).toContain('Thứ tự: Filesystem');
-    expect(output).toContain('Phiên bản thư mục: sha256:directory-version');
-    expect(output).toContain('Còn dữ liệu ở trang tiếp theo.');
-    expect(output).toContain('Kết quả bị cắt: Metadata Budget');
-    expect(output).toContain('Nội dung đầy đủ: artifact-1');
+    expect(output).toContain('Sort: Filesystem');
+    expect(output).toContain('Directory version: sha256:directory-version');
+    expect(output).toContain('More results are available on the next page.');
+    expect(output).toContain('Results truncated: Metadata Budget');
+    expect(output).toContain('Full content: artifact-1');
     expect(output).not.toContain('opaque-secret-cursor');
   });
 
@@ -41,9 +46,19 @@ describe('tool result envelope rendering', () => {
       stdout: 'PASS text is not authoritative', stderr: 'failure details',
     });
 
-    expect(output).toContain('Lệnh: cargo');
+    expect(output).toContain('Command: cargo');
     expect(output).toContain('Exit code: 7');
-    expect(output).toContain('Thư mục: D:/repo');
+    expect(output).toContain('Directory: D:/repo');
     expect(output).not.toContain('sha256:test');
+  });
+
+  it('formats interface labels in Vietnamese when selected and preserves returned text', () => {
+    setAppLanguage('vi', false);
+    const output = formatToolOutput('fs_stat', { path: 'D:/repo/file.txt', entryType: 'file', readonly: true });
+    const returnedText = formatToolOutput('unknown', { description: 'Keep this exact text' });
+
+    expect(output).toContain('Đường dẫn: D:/repo/file.txt');
+    expect(output).toContain('Chỉ đọc: Có');
+    expect(returnedText).toContain('Keep this exact text');
   });
 });

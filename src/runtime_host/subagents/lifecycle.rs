@@ -15,6 +15,17 @@ impl RuntimeHost {
             return Ok(true);
         };
         let terminal_status = normalize_terminal_status(status);
+        if terminal_status == "completed" {
+            let has_report: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM timeline_events e JOIN subagent_runs r ON r.child_task_id=e.task_id WHERE r.child_task_id=? AND e.actor='assistant' AND e.kind='status' AND e.created_at_ms>=COALESCE(r.started_at_ms,r.created_at_ms) AND json_extract(e.payload_json,'$.tool')='agent_turn_complete' AND json_extract(e.payload_json,'$.status')='completed' AND length(trim(json_extract(e.payload_json,'$.content')))>0 AND e.turn_id=(SELECT u.turn_id FROM timeline_events u WHERE u.task_id=r.child_task_id AND u.actor='user' AND u.kind='message' AND u.turn_id IS NOT NULL AND u.created_at_ms>=COALESCE(r.started_at_ms,r.created_at_ms) AND COALESCE(json_extract(u.payload_json,'$.provider'),'')<>'chatgpt_web' ORDER BY u.created_at_ms,u.event_id LIMIT 1))")
+                .bind(child_task_id).fetch_one(self.repository.pool()).await
+                .map_err(|_| RuntimeError::new("storage_error", "sub-agent final report lookup failed"))?;
+            if !has_report {
+                return Ok(matches!(
+                    row.get::<String, _>("status").as_str(),
+                    "pending" | "running"
+                ));
+            }
+        }
         let now = now_ms();
         let affected = sqlx::query("UPDATE subagent_runs SET status=?,terminal_reason=NULL,lease_expires_at_ms=NULL,updated_at_ms=?,completed_at_ms=? WHERE child_task_id=? AND status IN ('pending','running')")
             .bind(terminal_status)

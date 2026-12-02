@@ -28,9 +28,9 @@ async function recoverContentScriptsOnStartup() {
     try {
       if (plan.kind === 'chatgpt') await injectChatGptScripts(tab.id);
       else await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: plan.files });
-      await logExtension('info', 'background', `Đã khôi phục content script ${plan.kind} trên tab ${tab.id} sau khi extension reload.`);
+      await logExtension('info', 'background', `Completed restore content script ${plan.kind} in tab ${tab.id} after the extension was reloaded.`);
     } catch (error) {
-      await logExtension('warn', 'background', `Không thể khôi phục content script ${plan.kind} trên tab ${tab.id}: ${errorMessage(error)}`);
+      await logExtension('warn', 'background', `Could not restore content script ${plan.kind} in tab ${tab.id}: ${errorMessage(error)}`);
     }
   }
 }
@@ -65,7 +65,7 @@ async function recoverRequestIdentity(message) {
   const requestId = String(message.requestId || '').trim();
   const submitted = normalizeIdentityText(message.submittedContent);
   const marker = `[[CHATCMD-REQUEST:${requestId}]]`;
-  if (!requestId || !submitted) throw new Error('Thiếu dữ liệu để khôi phục ChatGPT conversation identity.');
+  if (!requestId || !submitted) throw new Error('Missing data to restore the ChatGPT conversation identity.');
 
   const durable = await recoveryRequestContext(requestId);
   if (durable?.tabId) {
@@ -93,7 +93,7 @@ async function recoverRequestIdentity(message) {
   const matches = exact.length ? exact : textMatches;
   if (matches.length !== 1) {
     const reason = matches.length ? 'ambiguous_match' : 'matching_tab_not_found';
-    await logExtension('warn', 'recovery', `Không thể khôi phục request ${requestId}: ${reason}; tabs=${tabs.length}; probed=${probed}; readable=${readable}; exact=${exact.length}; text=${textMatches.length}.`);
+    await logExtension('warn', 'recovery', `Could not restore request ${requestId}: ${reason}; tabs=${tabs.length}; probed=${probed}; readable=${readable}; exact=${exact.length}; text=${textMatches.length}.`);
     return { recovered: false, reason };
   }
   return persistRecoveredIdentity(matches[0].tab, matches[0].probe, requestId, localBaseUrl);
@@ -119,7 +119,7 @@ async function persistRecoveredIdentity(tab, probe, requestId, localBaseUrl) {
   await chrome.storage.session.set({ [requestKey(requestId)]: { localBaseUrl, tabId: tab.id, conversationUrl: probe.conversationUrl } });
   await bindConversationTab(probe.conversationId, tab.id, { requestId, localBaseUrl });
   await forgetRecoveryRequest(requestId);
-  await logExtension('info', 'recovery', `Đã khôi phục request ${requestId} từ tab ${tab.id}.`);
+  await logExtension('info', 'recovery', `Completed restore request ${requestId} from tab ${tab.id}.`);
   return { recovered: true, tabId: tab.id, tabUrl: probe.conversationUrl };
 }
 

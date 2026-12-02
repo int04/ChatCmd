@@ -6,7 +6,7 @@ const vm = require('node:vm');
 
 const source = readFileSync(join(__dirname, 'content-chatgpt-compose.js'), 'utf8');
 
-function createEnvironment({ withInput = true, pasteHandled = false, resetInputOnChange = false } = {}) {
+function createEnvironment({ withInput = true, pasteHandled = false, resetInputOnChange = false, picker = null } = {}) {
   class FakeFile {
     constructor(parts, name, options = {}) {
       this.name = name;
@@ -71,7 +71,18 @@ function createEnvironment({ withInput = true, pasteHandled = false, resetInputO
     ClipboardEvent: FakeClipboardEvent,
     Uint8Array,
     atob: (value) => Buffer.from(value, 'base64').toString('binary'),
-    document: { body: { textContent: '' }, querySelectorAll: () => [] },
+    CSS: { escape: (value) => value },
+    InputEvent: FakeEvent,
+    window: { getSelection: () => ({ removeAllRanges() {}, addRange() {} }) },
+    document: {
+      body: { textContent: '' },
+      querySelectorAll: (selector) => selector === 'button[data-plugin-impression-id]' ? picker?.buttons || [] : [],
+      createRange: () => ({ selectNodeContents() {}, collapse() {} }),
+      execCommand: (_command, _ui, text) => {
+        composer.text = (composer.text || '') + text;
+        return true;
+      },
+    },
   };
   vm.createContext(context);
   vm.runInContext(source, context, { filename: 'content-chatgpt-compose.js' });
@@ -81,12 +92,53 @@ function createEnvironment({ withInput = true, pasteHandled = false, resetInputO
 function createBridge(context, composer, waitFor) {
   return context.ChatCmdComposerBridge.create({
     findComposer: () => composer,
-    findSendButton: () => null,
+    findSendButton: () => composer.sendButton || null,
     findStopButton: () => null,
-    setComposerText() {},
+    setComposerText(composer, text) { composer.text = text; },
     waitFor,
     delay: async () => {},
   });
+}
+
+function createPickerHarness({ optionNames = ['Codex Native2'], insertChip = true } = {}) {
+  const chip = { remove() {} };
+  const form = { requestSubmit() { this.submitted = true; } };
+  const button = {
+    isConnected: true, disabled: false,
+    getAttribute: () => null,
+    click() { this.clicked = true; composer.chipInserted = false; },
+  };
+  const env = createEnvironment({ picker: { buttons: [] } });
+  const composer = env.composer;
+  Object.assign(composer, {
+    text: '',
+    closest: () => form,
+    focus() {}, blur() {}, dispatchEvent() {},
+    setComposerText(text) { this.text = text; },
+    querySelector(selector) {
+      if (selector.includes('app-mention-display-name') && insertChip && this.chipInserted) return chip;
+      return null;
+    },
+    cloneNode() {
+      return { textContent: this.text, innerText: this.text,
+        querySelector: () => ({ remove() {} }) };
+    },
+  });
+  const buttons = optionNames.map((name) => ({
+    querySelector: () => ({ textContent: name }),
+    click() {
+      this.clicked = true;
+      composer.text = '';
+      composer.chipInserted = insertChip;
+    },
+  }));
+  env.context.document.querySelectorAll = (selector) => selector === 'button[data-plugin-impression-id]' ? buttons : [];
+  const bridge = createBridge(env.context, env.composer, async (factory, _timeout, message) => {
+    const value = factory();
+    if (value) return value;
+    throw new Error(message);
+  });
+  return { ...env, bridge, buttons, button, form };
 }
 
 const clipboardImage = [{
@@ -137,4 +189,43 @@ test('paste fallback can confirm a newly rendered attachment thumbnail without f
   });
 
   await bridge.attachFiles(composer, clipboardImage);
+});
+
+test('browser app send selects exact Codex Native2, preserves prompt and verifies chip before Send', async () => {
+  const h = createPickerHarness();
+  h.composer.sendButton = h.button;
+  let sendSawVerifiedState = false;
+  h.button.click = () => {
+    sendSawVerifiedState = h.composer.chipInserted && h.composer.text.includes('child prompt');
+    h.button.clicked = true;
+    h.composer.chipInserted = false;
+  };
+  await h.bridge.submitPrompt('child prompt', { appTarget: { name: 'Codex Native2', prompt: 'child prompt' } });
+  assert.equal(h.buttons[0].clicked, true);
+  assert.equal(sendSawVerifiedState, true);
+  assert.equal(h.button.clicked, true);
+});
+
+test('browser app send blocks when exact connector is missing or ambiguous', async (t) => {
+  for (const optionNames of [[], ['Codex Native'], ['Codex Native2', 'Codex Native2']]) {
+    await t.test(JSON.stringify(optionNames), async () => {
+      const h = createPickerHarness({ optionNames });
+      h.composer.sendButton = h.button;
+      await assert.rejects(h.bridge.submitPrompt('child prompt', {
+        appTarget: { name: 'Codex Native2', prompt: 'child prompt' },
+      }));
+      assert.equal(h.button.clicked, undefined);
+      assert.equal(h.form.submitted, undefined);
+    });
+  }
+});
+
+test('browser app send blocks when selected connector chip is missing', async () => {
+  const h = createPickerHarness({ insertChip: false });
+  h.composer.sendButton = h.button;
+  await assert.rejects(h.bridge.submitPrompt('child prompt', {
+    appTarget: { name: 'Codex Native2', prompt: 'child prompt' },
+  }));
+  assert.equal(h.button.clicked, undefined);
+  assert.equal(h.form.submitted, undefined);
 });

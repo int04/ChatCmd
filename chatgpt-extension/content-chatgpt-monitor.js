@@ -30,6 +30,9 @@ globalThis.ChatCmdMonitor = Object.freeze({ create(api) {
     if (now - lastStateCheckAt > 800) {
       lastStateCheckAt = now;
       lastRequestState = await api.requestState(requestId);
+      if (lastRequestState.known && ['failed', 'stopped', 'interrupted', 'timedOut'].includes(lastRequestState.status)) {
+        throw new Error(`ChatCMD request ${lastRequestState.status}.`);
+      }
       if (isSubagent && Number.isFinite(lastRequestState.deadlineAtMs)) deadlineAt = Math.min(lastRequestState.deadlineAtMs, startedAt + 24 * 60 * 60_000);
       if (lastRequestState.stopRequested && api.activeRequest?.id === requestId && !api.activeRequest.stopRequested) {
         api.activeRequest.stopRequested = true;
@@ -95,7 +98,7 @@ globalThis.ChatCmdMonitor = Object.freeze({ create(api) {
           continue;
         }
         if ((api.activeRequest?.retryCount || 0) >= api.MAX_AUTO_RETRIES) {
-          throw new Error(`ChatGPT vẫn chưa có phản hồi cuối sau ${api.MAX_AUTO_RETRIES} lần tự động gửi lại.`);
+          throw new Error(`ChatGPT still has no final response after ${api.MAX_AUTO_RETRIES} automatic retries.`);
         }
         baselineCount = nodes.length;
         lastText = '';
@@ -108,6 +111,6 @@ globalThis.ChatCmdMonitor = Object.freeze({ create(api) {
     }
     await api.delay(350);
   }
-  throw new Error('Quá lâu chưa nhận được phản hồi hoàn tất từ ChatGPT.');
+  throw new Error('Timed out waiting for ChatGPT to finish responding.');
 };
 } });

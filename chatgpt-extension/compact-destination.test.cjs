@@ -107,7 +107,7 @@ test('destination operation hash must match exactly, not a longer job id prefix'
 test('multiple tagged destinations fail closed before any probe or send', async (t) => {
   const env = await destinationWorker(t);
   const value = env.serverJob();
-  await assert.rejects(env.api.locateCompactDestination(value, env.record(), [tagged(value, 90), tagged(value, 91)]), /nhiều tab/);
+  await assert.rejects(env.api.locateCompactDestination(value, env.record(), [tagged(value, 90), tagged(value, 91)]), /Multiple tabs match this handoff/);
   assert.equal(env.shared.calls.length, 0);
 });
 
@@ -116,7 +116,7 @@ test('multiple canonical conversations with the resume marker never select an ar
   env.shared.route = async () => ({ ok: true, markerFound: true });
   await assert.rejects(env.api.locateCompactDestination(env.serverJob(), env.record(), [
     { id: 90, url: 'https://chatgpt.com/c/copy-one' }, { id: 91, url: 'https://chatgpt.com/c/copy-two' },
-  ]), /Hai cuộc trò chuyện/);
+  ]), /Two conversations contain the same handoff/);
   assert.equal(env.sends().length, 0);
 });
 
@@ -129,7 +129,7 @@ test('closed destination pauses without creating another chat across worker rest
   assert.equal(env.sends().length, 0);
   assert.equal(env.serverJob().phase, 'opening_new_chat');
   assert.equal(env.serverJob().handoffText, BODY);
-  assert.ok(env.serverJob().detail.includes('mở lại'));
+  assert.ok(env.serverJob().detail.includes('reopened'));
 });
 
 test('first destination opening waits for closed source; durable handoff remains intact', async (t) => {
@@ -139,7 +139,7 @@ test('first destination opening waits for closed source; durable handoff remains
   assert.equal(env.shared.creates.length, 0);
   assert.equal(env.sends().length, 0);
   assert.equal(env.serverJob().handoffText, BODY);
-  assert.ok(env.serverJob().detail.includes('cũ'));
+  assert.ok(env.serverJob().detail.includes('previous ChatGPT tab'));
 });
 
 test('destination opening intent is persisted before create and survives an unknown create result', async (t) => {
@@ -177,7 +177,7 @@ test('lost destination pre-dispatch checkpoint response retries safely with at m
   const env = await destinationWorker(t);
   let fault = true;
   env.shared.afterCheckpoint = async (patch) => {
-    if (fault && !patch.phase && patch.detail?.includes('Đang chuyển')) {
+    if (fault && !patch.phase && patch.detail === 'Moving the saved handoff to the new conversation.') {
       fault = false;
       throw new Error('Pre-dispatch checkpoint response lost');
     }

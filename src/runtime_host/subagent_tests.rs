@@ -74,6 +74,29 @@ fn delegated_prompt(subagent_id: &str) -> String {
     format!("Read the delegated source\n\nCMDGPT_SUBAGENT_ID={subagent_id}")
 }
 
+async fn persist_test_final_report(host: &RuntimeHost, child_task_id: &str) {
+    let turn = format!("fixture-turn-{child_task_id}");
+    for (suffix, actor, kind, payload) in [
+        (
+            "user",
+            "user",
+            "message",
+            json!({"tool":"agent_user_message"}),
+        ),
+        (
+            "final",
+            "assistant",
+            "status",
+            json!({"tool":"agent_turn_complete","status":"completed","content":"fixture report"}),
+        ),
+    ] {
+        let id = format!("fixture-{suffix}-{child_task_id}");
+        sqlx::query("INSERT INTO timeline_events(event_id,task_id,turn_id,actor,kind,idempotency_key,payload_json,created_at_ms) VALUES(?,?,?,?,?,?,?,?)")
+            .bind(&id).bind(child_task_id).bind(&turn).bind(actor).bind(kind).bind(&id)
+            .bind(payload.to_string()).bind(now_ms()).execute(host.repository.pool()).await.unwrap();
+    }
+}
+
 async fn claim_registered(
     host: &RuntimeHost,
     context: &OperationContext,

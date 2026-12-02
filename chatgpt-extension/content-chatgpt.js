@@ -5,7 +5,7 @@ const RAW_BUBBLE_STABILITY_MS = 1_200;
 const SILENT_RETRY_GRACE_MS = 8_000;
 const ERROR_INTERRUPT_GRACE_MS = 2_500;
 const COMPLETION_PING_INTERVAL_MS = 1_000;
-const INTERRUPTED_PROGRESS_PROMPT = 'Tôi vừa bị gián đoạn kết nối. Vui lòng kiểm tra trạng thái công việc ở lượt trước. Nếu chưa hoàn tất, hãy tiếp tục từ trạng thái hiện tại và hoàn thành phần còn lại; không làm lại những phần đã xong. Nếu đã hoàn tất, hãy trả lại kết quả cuối.';
+const INTERRUPTED_PROGRESS_PROMPT = 'My connection was interrupted. Check the status of the previous turn. If it is not complete, continue from its current state and finish the remaining work without repeating completed work. If it is complete, return the final result.';
 const {
   assistantNodes, clickStopButton, findSendButton, findStopButton, findThreadError,
   findVisible, isVisible, latestMessageText, normalize,
@@ -35,25 +35,26 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message?.type === 'chatcmd-chatgpt-run') {
     const composer = findComposer();
     if (!composer || findStopButton() || globalThis.ChatCmdCompact?.busy) {
-      sendResponse({ ok: false, error: 'Tab ChatGPT chưa sẵn sàng nhận tin nhắn mới.' });
+      sendResponse({ ok: false, error: 'The ChatGPT tab is not ready to receive a new message.' });
       return false;
     }
-    if (activeRequest && Date.now() - activeRequest.startedAt < 1_500) {
-      sendResponse({ ok: false, error: 'Tab ChatGPT này đang xử lý một yêu cầu khác.' });
+    if (activeRequest?.id === message.requestId) { sendResponse({ ok: true }); return false; }
+    if (activeRequest?.resultReported) { const finished = activeRequest; activeRequest = null; finished.observer?.finish(); }
+    if (activeRequest) {
+      sendResponse({ ok: false, error: 'This ChatGPT tab is already handling another request.' });
       return false;
     }
     if (document.documentElement?.dataset) document.documentElement.dataset.chatcmdRequestId = message.requestId;
-    activeRequest?.observer?.stop();
-    activeRequest = { id: message.requestId, stopRequested: false, retryCount: 0, resultReported: false, startedAt: Date.now() };
+    const owner = activeRequest = { id: message.requestId, stopRequested: false, retryCount: 0, resultReported: false, startedAt: Date.now() };
     void runRequest(message).finally(() => {
-      if (activeRequest?.id === message.requestId) { activeRequest.observer?.finish(); activeRequest = null; }
-    });
+      if (activeRequest === owner) { activeRequest = null; owner.observer?.finish(); }
+    }).catch((error) => console.warn('[ChatCMD bridge] Request failed:', error));
     sendResponse({ ok: true });
     return false;
   }
   if (message?.type === 'chatcmd-chatgpt-stop') {
     if (!activeRequest || activeRequest.id !== message.requestId) {
-      sendResponse({ ok: false, error: 'Không tìm thấy lượt ChatGPT đang chạy trên tab này.' });
+      sendResponse({ ok: false, error: 'No active ChatGPT turn was found in this tab.' });
       return false;
     }
     activeRequest.stopRequested = true;
@@ -63,12 +64,12 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
   if (message?.type === 'chatcmd-chatgpt-ready') {
     const composer = findComposer();
-    const generating = Boolean(findStopButton());
+    const generating = Boolean(findStopButton()), busy = Boolean(activeRequest && !activeRequest.resultReported);
     sendResponse({
       ok: true,
-      ready: Boolean(composer) && !generating,
+      ready: Boolean(composer) && !generating && !busy,
       composerReady: Boolean(composer),
-      generating,
+      generating, busy,
     });
     return false;
   }
@@ -111,7 +112,8 @@ async function runRequest(message) {
       current: () => activeRequest === owner && globalThis.ChatCmdRuntime.current(CONTENT_CONTEXT),
     });
     await attachFiles(composer, message.attachments);
-    await submitPrompt(message.submittedContent);
+    await submitPrompt(message.submittedContent, message.requestId?.startsWith('subagent:')
+      ? { appTarget: { name: 'Codex Native2', prompt: message.submittedContent } } : undefined);
     ({ conversationId, conversationUrl } = await waitForConversationIdentity());
     started = true;
     await progress({
@@ -270,14 +272,14 @@ function isUsableComposer(element) {
 
 function composerMissingMessage() {
   const path = `${window.location.pathname}${window.location.search}` || '/';
-  return `Không tìm thấy ô nhập ChatGPT trên ${path}. Hãy kiểm tra tab ChatGPT đầu tiên đang ở giao diện chat và bạn đã đăng nhập.`;
+  return `Could not find the ChatGPT composer on ${path}. Make sure the first ChatGPT tab is on the chat screen and you are signed in.`;
 }
 
 async function selectModel(model) {
   const target = String(model || '').trim();
   if (!target || ['auto', 'default', 'mặc định'].includes(target.toLowerCase())) return;
   const button = findModelSwitcherButton();
-  if (!button) throw new Error(`ChatGPT hiện không hiển thị bộ chọn model cụ thể. Hãy dùng Auto trên giao diện ChatCMD.`);
+  if (!button) throw new Error(`ChatGPT is not showing a specific model selector. Choose Auto in the ChatCMD interface.`);
   button.click();
   await delay(250);
   const option = await waitFor(() => {
@@ -285,7 +287,7 @@ async function selectModel(model) {
       .filter((item) => isVisible(item) && !item.closest('form[data-type="unified-composer"]'));
     const wanted = normalize(target);
     return candidates.find((item) => normalize(item.textContent).includes(wanted)) || null;
-  }, 4_000, `Không tìm thấy model “${target}” trong menu ChatGPT.`);
+  }, 4_000, `Could not find model “${target}” in the ChatGPT menu.`);
   option.click();
   await delay(200);
 }
@@ -318,7 +320,7 @@ function cleanModelLabel(value) {
   const text = String(value || '').replace(/\s+/g, ' ').trim();
   if (!text) return '';
   const stripped = text.replace(/^model\s*[:：-]?\s*/i, '').trim();
-  const ignored = ['model', 'models', 'select model', 'choose model', 'chatgpt', 'suy luận', 'vừa', 'thinking', 'reasoning'];
+  const ignored = ['model', 'models', 'select model', 'choose model', 'chatgpt', 'suy luận', 'vừa', 'current', 'thinking', 'reasoning'];
   if (!stripped || ignored.includes(stripped.toLowerCase())) return '';
   return stripped;
 }
@@ -358,7 +360,7 @@ const composerBridge = globalThis.ChatCmdComposerBridge.create({
 const attachFiles = (...args) => composerBridge.attachFiles(...args);
 let submitPrompt = (...args) => composerBridge.submitPrompt(...args);
 async function waitForConversationIdentity() {
-  return waitFor(currentConversationIdentity, 15_000, 'ChatGPT chưa tạo conversation ID trên URL.');
+  return waitFor(currentConversationIdentity, 15_000, 'ChatGPT has not created a conversation ID in the URL.');
 }
 
 function currentConversationIdentity() {
@@ -379,7 +381,7 @@ async function requestState(requestId) {
     if (!globalThis.ChatCmdRuntime.current(CONTENT_CONTEXT)) return unknownRequestState(); const response = await globalThis.ChatCmdRuntime.sendMessage({ type: 'chatcmd-chatgpt-request-status', requestId });
     if (response?.ok !== true || response.known !== true) return unknownRequestState();
     return {
-      known: true,
+      known: true, status: response.status,
       running: response.running === true,
       stopRequested: response.stopRequested === true,
       hasFinalResponse: response.hasFinalResponse === true,
@@ -417,7 +419,7 @@ async function reportBrowserCompletion(requestId, assistantContent, completionEv
     }
     return true;
   } catch (error) {
-    if (!globalThis.ChatCmdRuntime.invalidated(error)) console.warn('[ChatCMD bridge] Không thể xác nhận raw bubble với backend.', error);
+    if (!globalThis.ChatCmdRuntime.invalidated(error)) console.warn('[ChatCMD bridge] Could not confirm the raw bubble with the backend.', error);
     return false;
   }
 }
@@ -438,7 +440,7 @@ async function waitFor(factory, timeoutMs, message) {
   while (Date.now() - startedAt < timeoutMs) {
     const value = factory();
     if (value) return value;
-    if (activeRequest?.stopRequested) throw new Error('Đã dừng theo yêu cầu người dùng.');
+    if (activeRequest?.stopRequested) throw new Error('Stopped at the user’s request.');
     await delay(120);
   }
   throw new Error(message);
@@ -455,7 +457,7 @@ function renderReturnToChatCmd(enabled) {
   globalThis.ChatCmdConversationUi?.renderReturnToChatCmd(enabled);
 }
 function delay(ms) { return globalThis.ChatCmdCaptureClock?.sleep(ms) ?? new Promise((resolve) => setTimeout(resolve, ms)); }
-function errorMessage(error) { return error instanceof Error ? error.message : String(error || 'Lỗi khi thao tác ChatGPT.'); }
+function errorMessage(error) { return error instanceof Error ? error.message : String(error || 'An error occurred while operating ChatGPT.'); }
 
 async function adoptObservedRequest(request, user = null) {
   if (activeRequest || !globalThis.ChatCmdRuntime.current(CONTENT_CONTEXT)) return;

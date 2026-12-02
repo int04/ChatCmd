@@ -87,15 +87,24 @@ function prepareMonitor(context, state, { text = 'Phản hồi hoàn tất', sen
   `, context);
 }
 
-test('ready status trusts the usable composer even when an old local request is stale', () => {
+test('ready status accepts a confirmed finished request', () => {
   const context = loadBridge();
-  vm.runInContext("findComposer = () => ({}); activeRequest = { id: 'stale', startedAt: 0, stopRequested: false };", context);
+  vm.runInContext("findComposer = () => ({}); activeRequest = { id: 'stale', startedAt: 0, stopRequested: false, resultReported: true };", context);
   let response;
   context.__messageListener({ type: 'chatcmd-chatgpt-ready' }, null, (value) => { response = value; });
   assert.equal(response.ok, true);
   assert.equal(response.ready, true);
   assert.equal(response.composerReady, true);
   assert.equal(response.generating, false);
+});
+
+test('ready status reports an active request as busy even when the composer is idle', () => {
+  const context = loadBridge();
+  vm.runInContext("findComposer = () => ({}); activeRequest = { id:'live', startedAt:0, resultReported:false };", context);
+  let response;
+  context.__messageListener({ type:'chatcmd-chatgpt-ready' }, null, (value) => { response = value; });
+  assert.equal(response.ready, false);
+  assert.equal(response.busy, true);
 });
 
 test('ready status is still blocked while ChatGPT exposes a stop button', () => {
@@ -108,12 +117,12 @@ test('ready status is still blocked while ChatGPT exposes a stop button', () => 
   assert.equal(response.generating, true);
 });
 
-test('a stale request slot does not block a new run once the composer is idle', async () => {
+test('a confirmed finished request slot does not block a new run', async () => {
   const context = loadBridge();
   vm.runInContext(`
     Date.now = () => 5_000;
     findComposer = () => ({});
-    activeRequest = { id: 'stale', startedAt: 0, stopRequested: false };
+    activeRequest = { id: 'stale', startedAt: 0, stopRequested: false, resultReported: true };
     runRequest = async () => {};
   `, context);
   let response;
@@ -124,6 +133,35 @@ test('a stale request slot does not block a new run once the composer is idle', 
   );
   assert.equal(response.ok, true);
   await Promise.resolve();
+});
+
+test('an older active request cannot be displaced just because time has passed', () => {
+  const context = loadBridge();
+  vm.runInContext("Date.now = () => 10_000; findComposer = () => ({}); activeRequest = { id: 'live', startedAt: 0, stopRequested: false };", context);
+  let response;
+  context.__messageListener({ type: 'chatcmd-chatgpt-run', requestId: 'new' }, null, (value) => { response = value; });
+  assert.equal(response.ok, false);
+  assert.equal(vm.runInContext('activeRequest.id', context), 'live');
+});
+
+for (const outcome of ['success', 'failure']) {
+  test(`request lock is released after ${outcome}`, async () => {
+    const context = loadBridge();
+    context.console = { warn() {} };
+    vm.runInContext(`findComposer = () => ({}); runRequest = async () => { ${outcome === 'failure' ? "throw new Error('send failed');" : ''} };`, context);
+    let response;
+    context.__messageListener({ type:'chatcmd-chatgpt-run', requestId:'owned' }, null, (value) => { response = value; });
+    assert.equal(response.ok, true);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(vm.runInContext('activeRequest', context), null);
+  });
+}
+
+test('a confirmed failed backend request releases the monitor without waiting for its deadline', async () => {
+  const context = loadBridge();
+  prepareMonitor(context, { known:true, status:'failed', running:false, active:false, stopRequested:false, hasFinalResponse:false }, { text:'' });
+  await assert.rejects(vm.runInContext("waitForAssistant(0, 'request-1', 'ORIGINAL')", context), /failed/i);
+  assert.ok(context.__now < 10_000);
 });
 
 test('a superseded request monitor exits instead of touching the newer request', async () => {
@@ -137,7 +175,7 @@ test('a superseded request monitor exits instead of touching the newer request',
 test('automatic retry is temporarily disabled when no progress was observed', async () => {
   const context = loadBridge();
   prepareMonitor(context, { known: true, running: true, stopRequested: false, hasFinalResponse: false, active: true }, { text: '' });
-  await assert.rejects(vm.runInContext("waitForAssistant(0, 'request-1', 'ORIGINAL PROMPT')", context), /Quá lâu/i);
+  await assert.rejects(vm.runInContext("waitForAssistant(0, 'request-1', 'ORIGINAL PROMPT')", context), /Timed out/i);
   assert.equal(context.__submitCalls, 0);
   assert.deepEqual(Array.from(context.__composerWrites), []);
 });
@@ -146,7 +184,7 @@ test('an interruption after execution progress does not send a continuation prom
   const context = loadBridge();
   prepareMonitor(context, { known: true, running: true, stopRequested: false, hasFinalResponse: false, active: true }, { text: '', threadError: true });
   context.__stopButton = () => context.__now < 3_000 ? {} : null;
-  await assert.rejects(vm.runInContext("waitForAssistant(0, 'request-1', 'ORIGINAL PROMPT')", context), /Quá lâu/i);
+  await assert.rejects(vm.runInContext("waitForAssistant(0, 'request-1', 'ORIGINAL PROMPT')", context), /Timed out/i);
   assert.equal(context.__submitCalls, 0);
   assert.equal(context.__composerWrites.length, 0);
 });
@@ -154,21 +192,21 @@ test('an interruption after execution progress does not send a continuation prom
 test('partial assistant text followed by an error does not send the continuation prompt while retry is disabled', async () => {
   const context = loadBridge();
   prepareMonitor(context, { known: true, running: true, stopRequested: false, hasFinalResponse: false, active: true }, { text: 'Đã sửa một phần', threadError: true });
-  await assert.rejects(vm.runInContext("waitForAssistant(0, 'request-1', 'ORIGINAL PROMPT')", context), /Quá lâu/i);
+  await assert.rejects(vm.runInContext("waitForAssistant(0, 'request-1', 'ORIGINAL PROMPT')", context), /Timed out/i);
   assert.equal(context.__composerWrites.length, 0);
 });
 
 test('a ChatGPT error does not retry while automatic retry is disabled', async () => {
   const context = loadBridge();
   prepareMonitor(context, { known: true, running: true, stopRequested: false, hasFinalResponse: false, active: true }, { text: '', threadError: true });
-  await assert.rejects(vm.runInContext("waitForAssistant(0, 'request-1', 'RETRY ME')", context), /Quá lâu/i);
+  await assert.rejects(vm.runInContext("waitForAssistant(0, 'request-1', 'RETRY ME')", context), /Timed out/i);
   assert.equal(context.__submitCalls, 0);
 });
 
 test('unknown backend state never authorizes an automatic resend', async () => {
   const context = loadBridge(() => Promise.resolve({ ok: false, error: 'offline' }));
   prepareMonitor(context, { known: false, running: null, stopRequested: false, hasFinalResponse: false, active: null }, { text: '', sendReady: false });
-  await assert.rejects(vm.runInContext("waitForAssistant(0, 'request-1', 'DO NOT RETRY')", context), /Quá lâu/);
+  await assert.rejects(vm.runInContext("waitForAssistant(0, 'request-1', 'DO NOT RETRY')", context), /Timed out/);
   assert.equal(context.__submitCalls, 0);
 });
 
@@ -189,7 +227,7 @@ test('a failed completion ping never turns an existing raw bubble into a resend'
   const context = loadBridge();
   context.__completionResponse = { ok: false, error: 'backend unavailable' };
   prepareMonitor(context, { known: true, running: true, stopRequested: false, hasFinalResponse: false, active: true });
-  await assert.rejects(vm.runInContext("waitForAssistant(0, 'request-1', 'NEVER DUPLICATE')", context), /Quá lâu/);
+  await assert.rejects(vm.runInContext("waitForAssistant(0, 'request-1', 'NEVER DUPLICATE')", context), /Timed out/);
   assert.ok(context.__completionPings > 1);
   assert.equal(context.__submitCalls, 0);
 });
@@ -234,6 +272,22 @@ test('Vietnamese stop controls are detected by the shared DOM helper', () => {
     context.__button = button;
     assert.equal(vm.runInContext('ChatCmdConversationDom.findStopButton() === globalThis.__button', context), true);
   }
+});
+
+test('extension approval UI defaults to English while localized ChatGPT controls remain supported', () => {
+  const approvalUi = readFileSync(join(extensionRoot, 'content-chatgpt-approval-ui.js'), 'utf8');
+  assert.match(approvalUi, /Approval required/);
+  assert.match(approvalUi, /Reason for rejection \(optional\)/);
+  assert.doesNotMatch(approvalUi, /[À-ỹ]/);
+  assert.match(domSource, /button\[aria-label="Gửi tin nhắn"\]/);
+  assert.match(domSource, /dừng\|ngừng/);
+});
+
+test('localized ChatGPT model labels remain supported', async () => {
+  const context = loadBridge();
+  await vm.runInContext("selectModel('mặc định')", context);
+  assert.equal(vm.runInContext("cleanModelLabel('suy luận')", context), '');
+  assert.equal(vm.runInContext("cleanModelLabel('vừa')", context), '');
 });
 
 test('send control follows the composer and accepts the current Vietnamese label', () => {

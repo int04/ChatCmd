@@ -68,6 +68,37 @@ test('a delayed cleanup for attempt 1 cannot remove attempt 2', async () => {
   await c.closeSubagentRequest('id', 1); // Any cleanup access beyond the fence fails the test.
 });
 
+test('cleanup releases its request without closing a reused user tab', async () => {
+  const code = source('background.js');
+  const body = code.slice(code.indexOf('async function closeSubagentRequest('), code.indexOf('async function reportSubagentFailure('));
+  const closed = [], released = [], removed = [];
+  const c = vm.createContext({ subagentClosures: new Map(), SUBAGENT_PREFIX: 'child:',
+    chrome: { storage: { session: { get: async () => ({ 'child:id': { requestId:'r', attempt:1, tabId:10, createdBySubagent:false } }), remove: async (key) => removed.push(key) } }, tabs: { remove: async (id) => closed.push(id) } },
+    requestContext: async () => null, safeTab: async () => ({ id:10, url:'https://chatgpt.com/' }),
+    conversationIdFromUrl: () => null, releaseRequest: async (id) => released.push(id),
+  });
+  vm.runInContext(body, c);
+  await c.closeSubagentRequest('id', 1);
+  assert.deepEqual(released, ['r']);
+  assert.deepEqual(removed, ['child:id']);
+  assert.deepEqual(closed, []);
+});
+
+test('cleanup closes an attempt-owned tab after releasing its request', async () => {
+  const code = source('background.js');
+  const body = code.slice(code.indexOf('async function closeSubagentRequest('), code.indexOf('async function reportSubagentFailure('));
+  const closed = [], released = [];
+  const c = vm.createContext({ subagentClosures: new Map(), SUBAGENT_PREFIX:'child:',
+    chrome:{ storage:{ session:{ get:async () => ({ 'child:id':{ requestId:'r', attempt:1, tabId:10, createdBySubagent:true } }), remove:async () => {} } }, tabs:{ remove:async (id) => closed.push(id) } },
+    requestContext:async () => null, safeTab:async () => ({ id:10, url:'https://chatgpt.com/' }),
+    conversationIdFromUrl:() => null, releaseRequest:async (id) => released.push(id),
+  });
+  vm.runInContext(body, c);
+  await c.closeSubagentRequest('id', 1);
+  assert.deepEqual(released, ['r']);
+  assert.deepEqual(closed, [10]);
+});
+
 test('the actual monitor tolerates an eleven-minute child response using the server deadline', async () => {
   let now = 1000;
   const started = now;

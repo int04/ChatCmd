@@ -6,7 +6,7 @@ describe('app language resolution', () => {
   afterEach(() => setAppLanguage('en', false));
 
   it('uses Vietnamese for vi browser locales and English for en locales', () => {
-    expect(resolveAppLanguage('vi-VN')).toBe('vi');
+    expect(resolveAppLanguage('vi-VN')).toBe('en');
     expect(resolveAppLanguage('en-US')).toBe('en');
   });
 

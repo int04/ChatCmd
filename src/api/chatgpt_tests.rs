@@ -148,6 +148,34 @@ async fn browser_completion_fixture(
 }
 
 #[tokio::test]
+async fn browser_completion_does_not_finish_an_active_subagent_task() {
+    let (_directory, repository, request_id, task_id, _) = browser_completion_fixture(false).await;
+    let now = super::now_ms();
+    sqlx::query("INSERT INTO tasks(id,agent_id,device_id,title,source,status,generation,created_at_ms,updated_at_ms) SELECT 'parent-fixture',agent_id,device_id,'parent','mcp','running',1,?,? FROM tasks WHERE id=?")
+        .bind(now).bind(now).bind(&task_id).execute(repository.pool()).await.unwrap();
+    sqlx::query("INSERT INTO subagent_runs(id,parent_task_id,parent_turn_id,child_task_id,name,request,status,created_at_ms,updated_at_ms) VALUES('child-fixture','parent-fixture','parent-turn',?,'probe','read','pending',?,?)")
+        .bind(&task_id).bind(now).bind(now).execute(repository.pool()).await.unwrap();
+    persist_browser_completion(
+        &repository,
+        &BrowserCompletion {
+            request_id: &request_id,
+            conversation_id: None,
+            conversation_url: None,
+            assistant_content: "MCP unavailable",
+            now,
+        },
+    )
+    .await
+    .unwrap();
+    let status: String = sqlx::query_scalar("SELECT status FROM tasks WHERE id=?")
+        .bind(&task_id)
+        .fetch_one(repository.pool())
+        .await
+        .unwrap();
+    assert_eq!(status, "running");
+}
+
+#[tokio::test]
 async fn raw_browser_completion_injects_idempotent_user_and_final_events_without_mcp() {
     let (_directory, repository, request_id, task_id, submitted) =
         browser_completion_fixture(false).await;

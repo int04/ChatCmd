@@ -209,6 +209,7 @@ async fn hard_runtime_and_old_boot_owner_are_reconciled() {
 async fn terminal_compare_and_set_has_one_winner() {
     let (host, context, registration, subagent_id, _directory) = fallback_fixture().await;
     let child_task_id = claim_registered(&host, &context, &registration, &subagent_id).await;
+    persist_test_final_report(&host, &child_task_id).await;
     host.finish_subagent_for_child(&child_task_id, "completed")
         .await
         .expect("completion wins");
