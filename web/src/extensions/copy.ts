@@ -70,6 +70,41 @@ const vi: ExtensionCopy = {
   step4Body: 'Quay lại ChatCMD, reload trang rồi bấm Kiểm tra lại. ChatCMD hiện yêu cầu extension phiên bản 0.1.20 trở lên.',
 };
 
+
+const ru: ExtensionCopy = {
+  popupMissingTitle: 'Расширение ChatGPT не установлено',
+  popupMissingDescription: 'Установите расширение ChatCMD для браузера, чтобы напрямую взаимодействовать с ChatGPT из этого интерфейса.',
+  popupOutdatedTitle: 'Расширение ChatGPT необходимо обновить',
+  popupOutdatedDescription: 'Версия подключённого расширения ниже минимальной версии, необходимой этой сборке ChatCMD.',
+  goSetup: 'Открыть руководство по установке',
+  close: 'Закрыть',
+  pageEyebrow: 'РАСШИРЕНИЕ CHATGPT',
+  pageTitle: 'Установка расширения ChatGPT',
+  pageBody: 'ChatCMD поставляет распакованное расширение браузера рядом с приложением, чтобы его можно было напрямую загрузить в браузер на Chromium.',
+  connected: 'Расширение готово',
+  missing: 'Расширение не обнаружено',
+  outdated: 'Требуется обновить расширение',
+  currentVersion: 'Обнаруженная версия',
+  requiredVersion: 'Минимальная версия',
+  notDetected: 'Не обнаружено',
+  checkAgain: 'Проверить ещё раз',
+  checking: 'Проверка…',
+  quickActions: 'Быстрые действия',
+  openBrowser: 'Открыть расширения браузера',
+  openBrowserHint: 'Открывает страницу управления расширениями в обнаруженном браузере.',
+  openFolder: 'Открыть папку расширения',
+  openFolderHint: 'Открывает папку chatgpt-extension, поставляемую вместе с ChatCMD.',
+  guideTitle: 'Порядок установки',
+  step1Title: 'Откройте страницу расширений браузера',
+  step1Body: 'Используйте кнопку выше или откройте chrome://extensions/ в Chrome, edge://extensions/ в Microsoft Edge либо brave://extensions/ в Brave.',
+  step2Title: 'Включите режим разработчика',
+  step2Body: 'Включите режим разработчика на странице расширений, чтобы браузер разрешил загрузку распакованного расширения.',
+  step3Title: 'Загрузите расширение из комплекта ChatCMD',
+  step3Body: 'Выберите «Загрузить распакованное расширение», затем укажите папку chatgpt-extension рядом с ChatCMD.',
+  step4Title: 'Перезагрузите ChatCMD и проверьте подключение',
+  step4Body: 'Вернитесь в ChatCMD, перезагрузите страницу и нажмите «Проверить ещё раз». Сейчас ChatCMD требует расширение версии 0.1.20 или новее.',
+};
+
 export function extensionCopy(language: AppLanguage) {
-  return language === 'vi' ? vi : en;
+  return language === 'ru' ? ru : language === 'vi' ? vi : en;
 }

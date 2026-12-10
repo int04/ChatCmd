@@ -27,7 +27,7 @@ type ComposerFileInputProps = {
 
 export function ComposerFileInput(props: ComposerFileInputProps) {
   const language = useAppLanguage();
-  const copy = language === 'vi' ? viCopy : enCopy;
+  const copy = language === 'ru' ? ruCopy : language === 'vi' ? viCopy : enCopy;
   const fileInput = useRef<HTMLInputElement>(null);
   const fileSequence = useRef(0);
   const dragDepth = useRef(0);
@@ -289,4 +289,16 @@ const viCopy = {
   readError: 'Không thể đọc tệp đã chọn hoặc dán từ clipboard.',
   pathError: 'Không thể lấy đường dẫn cục bộ.',
   folder: 'Thư mục',
+};
+
+const ruCopy = {
+  chooseFile: 'Выбрать файл',
+  dropHere: 'Перетащите сюда файл или папку',
+  dropTitle: 'Как использовать этот файл?',
+  dropDescription: 'Прикрепите перетащенный файл к ChatGPT или вставьте в сообщение только путь к нему на этом компьютере.',
+  attachFile: 'Прикрепить файл',
+  attachPath: 'Вставить путь',
+  readError: 'Не удалось прочитать выбранный файл или файл из буфера обмена.',
+  pathError: 'Не удалось определить локальный путь.',
+  folder: 'Папка',
 };
