@@ -102,8 +102,61 @@ const en: typeof vi = {
   checksumVerified: 'Checksum verified',
 };
 
+
+const ru: typeof vi = {
+  tabLabel: 'Обновление',
+  tabDescription: 'Проверка и установка новых версий ChatCMD.',
+  categoryDescription: 'Управление версиями приложения и обновлениями из GitHub Releases.',
+  introTitle: 'Обновление ChatCMD',
+  introDescription: 'ChatCMD проверяет GitHub Releases и выбирает подходящий пакет для вашей операционной системы и архитектуры процессора.',
+  currentVersion: 'Текущая версия',
+  latestVersion: 'Новая версия',
+  release: 'Релиз GitHub',
+  platform: 'Платформа',
+  check: 'Проверить обновления',
+  checking: 'Проверка…',
+  update: 'Обновить сейчас',
+  upToDate: 'У вас установлена последняя версия.',
+  noPublishedVersion: 'Сейчас нет подходящего опубликованного релиза GitHub.',
+  unavailable: 'Доступна более новая версия, но установочный пакет для этой архитектуры отсутствует.',
+  releaseNotes: 'Описание выпуска',
+  openRelease: 'Открыть на GitHub',
+  confirmTitle: 'Подтверждение обновления',
+  confirmDescription: 'ChatCMD загрузит и проверит файлы, заменит файлы приложения и автоматически перезапустится.',
+  confirmWarning: 'Вы действительно хотите обновить приложение? Убедитесь, что активных бесед нет, чтобы не потерять данные.',
+  cancel: 'Отмена',
+  confirmUpdate: 'Подтвердить обновление',
+  downloading: 'Загрузка обновления с GitHub',
+  verifying: 'Проверка SHA-256',
+  extracting: 'Распаковка пакета обновления',
+  preparing: 'Подготовка установки',
+  ready: 'Обновление готово',
+  readyInstruction: 'Файлы успешно загружены, проверены и подготовлены. ChatCMD перезапустится для завершения установки.',
+  restart: 'Перезапустить для завершения',
+  restarting: 'Закрытие и перезапуск ChatCMD…',
+  failed: 'Не удалось обновить приложение',
+  retry: 'Повторить',
+  unsupported: 'Автоматическое обновление пока поддерживается только в Windows и macOS.',
+  popupTitle: 'Доступно новое обновление ChatCMD',
+  popupDescription: 'В GitHub Releases опубликована более новая версия для этого устройства.',
+  popupBadge: 'Новое обновление',
+  popupTrust: 'Пакет загружается непосредственно из GitHub Releases; перед заменой файлов приложения проверяется SHA-256.',
+  goUpdate: 'Перейти к обновлению',
+  close: 'Закрыть',
+  downloadStep: 'Загрузка',
+  verifyStep: 'Проверка',
+  extractStep: 'Распаковка',
+  prepareStep: 'Подготовка',
+  restartStep: 'Перезапуск',
+  waitingForRestart: 'Ожидание перезапуска ChatCMD…',
+  updaterReady: 'Готово',
+  updaterUnavailable: 'Нет подходящего пакета',
+  checksumVerified: 'Контрольная сумма проверена',
+};
+
 export type UpdateCopy = typeof vi;
 
 export function updateCopy(): UpdateCopy {
-  return getAppLanguage() === 'vi' ? vi : en;
+  const language = getAppLanguage();
+  return language === 'ru' ? ru : language === 'vi' ? vi : en;
 }
